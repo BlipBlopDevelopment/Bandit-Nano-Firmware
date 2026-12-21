@@ -64,7 +64,7 @@ jobs:
           print("Injected NANO_B_V1.4 init into setup()")
           PY
 
-          printf '\n[env:radiomaster_bandit_nano_unlocked]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D BLE_PIN_CODE=123456\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n  -D MAX_CONTACTS=100\n  -D MAX_GROUP_CHANNELS=8\n' "$BASE_ENV" "$BASE_ENV" >> variants/radiomaster_bandit_nano/platformio.ini
+          printf '\n[env:radiomaster_bandit_nano_unlocked]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D BLE_PIN_CODE=123456\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n  -D MAX_CONTACTS=100\n  -D MAX_GROUP_CHANNELS=8\n' "$BASE_ENV" "$BASE_ENV" >> variants/radiomaster_bandit_nano/platformio.ini
 
       - name: Set up Python
         uses: actions/setup-python@v5
