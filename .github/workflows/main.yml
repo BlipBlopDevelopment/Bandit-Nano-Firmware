@@ -1,6 +1,8 @@
 name: Build Bandit Nano Unlocked Firmware (.bin)
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -8,26 +10,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Clone MeshCore upstream
         run: git clone --depth 1 https://github.com/meshcore-dev/MeshCore.git meshcore-src
+
       - name: Inject Bandit Nano Unlocked Variant
         run: |
           cp -r radiomaster_bandit_nano meshcore-src/variants/
+          sed -i 's|helpers/esp32/ESP32Board.h|helpers/ESP32Board.h|g' meshcore-src/variants/radiomaster_bandit_nano/target.h
           cat radiomaster_bandit_nano/platformio_env.ini >> meshcore-src/platformio.ini
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install PlatformIO
-        run: pip install platformio
+
+      - name: Install PlatformIO & esptool
+        run: pip install platformio esptool
+
       - name: Compile Firmware
         working-directory: meshcore-src
         run: pio run -e radiomaster_bandit_nano_unlocked
-      - name: Upload Compiled Firmware Artifact
+
+      - name: Merge into Single One-Click .bin (0x0)
+        working-directory: meshcore-src
+        run: |
+          python -m esptool --chip esp32 merge_bin \
+            -o bandit-nano-merged.bin \
+            --flash_mode dio --flash_size 8MB \
+            0x1000 .pio/build/radiomaster_bandit_nano_unlocked/bootloader.bin \
+            0x8000 .pio/build/radiomaster_bandit_nano_unlocked/partitions.bin \
+            0x10000 .pio/build/radiomaster_bandit_nano_unlocked/firmware.bin
+
+      - name: Upload Single One-Click Firmware Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bandit-nano-unlocked-firmware
-          path: |
-            meshcore-src/.pio/build/radiomaster_bandit_nano_unlocked/firmware.bin
-            meshcore-src/.pio/build/radiomaster_bandit_nano_unlocked/bootloader.bin
-            meshcore-src/.pio/build/radiomaster_bandit_nano_unlocked/partitions.bin
+          name: bandit-nano-one-click-firmware
+          path: meshcore-src/bandit-nano-merged.bin
