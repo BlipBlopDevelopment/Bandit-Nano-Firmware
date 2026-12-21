@@ -17,16 +17,18 @@ jobs:
       - name: Configure Bandit Nano (NANO_B_V1.4) on Heltec V2 SX1276 Base
         working-directory: meshcore-src
         run: |
-          cat >> variants/heltec_v2/platformio.ini << 'EOF'
+          BASE_ENV=$(grep -oE '\[env:[^]]*companion_radio_ble\]' variants/heltec_v2/platformio.ini | head -n1 | tr -d '[]')
+          echo "Extending base environment: $BASE_ENV"
+          cat >> variants/heltec_v2/platformio.ini << EOF
 
           [env:radiomaster_bandit_nano_unlocked]
-          extends = Heltec_v2_companion_radio_ble
+          extends = ${BASE_ENV}
           board = esp32dev
           board_build.flash_size = 8MB
           upload_speed = 921600
           monitor_speed = 115200
           build_flags =
-            ${Heltec_v2_companion_radio_ble.build_flags}
+            \${${BASE_ENV}.build_flags}
             -U P_LORA_SCLK
             -U P_LORA_MISO
             -U P_LORA_MOSI
