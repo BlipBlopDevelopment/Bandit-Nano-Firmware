@@ -1,7 +1,7 @@
 #pragma once
 
 #include <MeshCore.h>
-#include <helpers/esp32/ESP32Board.h>
+#include <helpers/ESP32Board.h>
 #include <helpers/radiolib/CustomSX1276Wrapper.h>
 #include <helpers/ui/SSD1306Display.h>
 
