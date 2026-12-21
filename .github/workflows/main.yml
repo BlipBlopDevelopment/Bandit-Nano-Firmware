@@ -17,9 +17,7 @@ jobs:
       - name: Configure NANO_B_V1.4 for Companion, Repeater & Room Server
         working-directory: meshcore-src
         run: |
-          cp -r variants/heltec_v2 variants/radiomaster_bandit_nano
-
-          # Rewrite ALL Bandit Nano NANO_B_V1.4 pins across platformio.ini, *.h, and *.cpp
+          # Patch variants/heltec_v2 IN PLACE so PlatformIO compiles our exact Bandit Nano NANO_B_V1.4 pins
           python3 - << 'PY'
           import glob, re
 
@@ -39,14 +37,12 @@ jobs:
             "PIN_BOARD_SCL": 12,
           }
 
-          files = glob.glob("variants/radiomaster_bandit_nano/**/*", recursive=True)
-          for fp in files:
+          for fp in glob.glob("variants/heltec_v2/**/*", recursive=True):
             try:
               s = open(fp).read()
             except Exception:
               continue
             orig = s
-            s = s.replace("variants/heltec_v2", "variants/radiomaster_bandit_nano")
             s = s.replace("heltec_wifi_lora_32_V2", "esp32dev")
             for k, v in pins.items():
               s = re.sub(rf'(-D\s*{k}\s*=\s*)[0-9]+', rf'\g<1>{v}', s)
@@ -88,18 +84,18 @@ jobs:
           PY
 
           echo "=== VERIFYING FINAL LORA/OLED PINS ==="
-          grep -rnE "P_LORA_|PIN_OLED_|PIN_BOARD_" variants/radiomaster_bandit_nano/ || true
+          grep -rnE "P_LORA_|PIN_OLED_|PIN_BOARD_" variants/heltec_v2/ || true
 
-          INI="variants/radiomaster_bandit_nano/platformio.ini"
+          INI="variants/heltec_v2/platformio.ini"
           COMP_ENV=$(grep -oE '\[env:[^]]*companion_radio_ble\]' "$INI" | head -n1 | tr -d '[]')
           REPT_ENV=$(grep -oE '\[env:[^]]*repeater\]' "$INI" | head -n1 | tr -d '[]')
           ROOM_ENV=$(grep -oE '\[env:[^]]*room_server\]' "$INI" | head -n1 | tr -d '[]')
 
           printf '\n[env:bandit_nano_companion]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D BLE_PIN_CODE=123456\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n  -D MAX_CONTACTS=100\n  -D MAX_GROUP_CHANNELS=8\n' "$COMP_ENV" "$COMP_ENV" >> "$INI"
 
-          printf '\n[env:bandit_nano_repeater]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D ADVERT_NAME=\"Bandit-Nano-Repeater\"\n  -D ADMIN_PASSWORD=\"password\"\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n' "$REPT_ENV" "$REPT_ENV" >> "$INI"
+          printf '\n[env:bandit_nano_repeater]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D ADVERT_NAME='\''"Bandit-Nano-Repeater"'\''\n  -D ADMIN_PASSWORD='\''"password"'\''\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n' "$REPT_ENV" "$REPT_ENV" >> "$INI"
 
-          printf '\n[env:bandit_nano_room_server]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D ADVERT_NAME=\"Bandit-Nano-Room\"\n  -D ADMIN_PASSWORD=\"password\"\n  -D ROOM_PASSWORD=\"hello\"\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n' "$ROOM_ENV" "$ROOM_ENV" >> "$INI"
+          printf '\n[env:bandit_nano_room_server]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D ADVERT_NAME='\''"Bandit-Nano-Room"'\''\n  -D ADMIN_PASSWORD='\''"password"'\''\n  -D ROOM_PASSWORD='\''"hello"'\''\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n' "$ROOM_ENV" "$ROOM_ENV" >> "$INI"
 
       - name: Set up Python
         uses: actions/setup-python@v5
