@@ -1,0 +1,33 @@
+name: Build Bandit Nano Unlocked Firmware (.bin)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone MeshCore upstream
+        run: git clone --depth 1 https://github.com/meshcore-dev/MeshCore.git meshcore-src
+      - name: Inject Bandit Nano Unlocked Variant
+        run: |
+          cp -r radiomaster_bandit_nano meshcore-src/variants/
+          cat radiomaster_bandit_nano/platformio_env.ini >> meshcore-src/platformio.ini
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Compile Firmware
+        working-directory: meshcore-src
+        run: pio run -e radiomaster_bandit_nano_unlocked
+      - name: Upload Compiled Firmware Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-nano-unlocked-firmware
+          path: |
+            meshcore-src/.pio/build/radiomaster_bandit_nano_unlocked/firmware.bin
+            meshcore-src/.pio/build/radiomaster_bandit_nano_unlocked/bootloader.bin
+            meshcore-src/.pio/build/radiomaster_bandit_nano_unlocked/partitions.bin
