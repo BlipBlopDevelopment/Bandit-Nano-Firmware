@@ -215,6 +215,11 @@ bool radio_init() {
   return true;
 }
 
+mesh::LocalIdentity radio_new_identity() {
+  RadioNoiseListener rng(radio);
+  return mesh::LocalIdentity(&rng);
+}
+
 uint32_t radio_get_rng_seed() {
   return radio.random(0x7FFFFFFF);
 }
@@ -256,7 +261,7 @@ bool display_init() {
   // GPIO 12 (SCL) idles HIGH via pull-up, keeping SKY66122 LNA active when OLED is idle
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
   Wire.setClock(400000);
-  g_oledOk = display.begin(OLED_I2C_ADDR);
+  g_oledOk = display.begin();
 
   if (g_oledOk && OLED_FLIP_180) {
     // Hardware 180-degree rotation for screen_reversed = true
