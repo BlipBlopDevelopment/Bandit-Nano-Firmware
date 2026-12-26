@@ -9,6 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         env:
           - bandit_nano_companion_all
@@ -30,7 +31,10 @@ jobs:
       - name: Inject Bandit Nano variant
         run: |
           mkdir -p meshcore/variants/radiomaster_bandit_nano
-          cp -r bandit-repo/variants/radiomaster_bandit_nano/* meshcore/variants/radiomaster_bandit_nano/
+          cp -r bandit-repo/radiomaster_bandit_nano/* meshcore/variants/radiomaster_bandit_nano/
+          if [ -f meshcore/variants/radiomaster_bandit_nano/platformio_env.ini ]; then
+            mv meshcore/variants/radiomaster_bandit_nano/platformio_env.ini meshcore/variants/radiomaster_bandit_nano/platformio.ini
+          fi
           grep -q "radiomaster_bandit_nano/platformio.ini" meshcore/platformio.ini || \
             echo "  variants/radiomaster_bandit_nano/platformio.ini" >> meshcore/platformio.ini
 
@@ -38,17 +42,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -U platformio
+
+      - name: Install PlatformIO
+        run: pip install -U platformio
 
       - name: Build ${{ matrix.env }}
         working-directory: meshcore
         run: pio run -e ${{ matrix.env }}
 
       - name: Upload firmware binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.env }}-bin
-          path: |
-            meshcore/.pio/build/${{ matrix.env }}/firmware.bin
-            meshcore/.pio/build/${{ matrix.env }}/bootloader.bin
-            meshcore/.pio/build/${{ matrix.env }}/partitions.bin
