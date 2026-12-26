@@ -1,4 +1,4 @@
-name: Build Bandit Nano All 3 Firmwares (.bin)
+name: Build RadioMaster Bandit Nano MeshCore Firmware
 
 on:
   push:
@@ -6,128 +6,49 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-all:
+  build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env:
+          - bandit_nano_companion_all
+          - bandit_nano_companion_usb
+          - bandit_nano_repeater
+          - bandit_nano_room_server
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Bandit-Nano-Firmware
+        uses: actions/checkout@v4
+        with:
+          path: bandit-repo
 
-      - name: Clone MeshCore upstream
-        run: git clone --depth 1 https://github.com/meshcore-dev/MeshCore.git meshcore-src
+      - name: Checkout upstream MeshCore
+        uses: actions/checkout@v4
+        with:
+          repository: meshcore-dev/MeshCore
+          path: meshcore
 
-      - name: Configure NANO_B_V1.4 for Companion, Repeater & Room Server
-        working-directory: meshcore-src
+      - name: Inject Bandit Nano variant
         run: |
-          # Patch variants/heltec_v2 IN PLACE so PlatformIO compiles our exact Bandit Nano NANO_B_V1.4 pins
-          python3 - << 'PY'
-          import glob, re
+          mkdir -p meshcore/variants/radiomaster_bandit_nano
+          cp -r bandit-repo/variants/radiomaster_bandit_nano/* meshcore/variants/radiomaster_bandit_nano/
+          grep -q "radiomaster_bandit_nano/platformio.ini" meshcore/platformio.ini || \
+            echo "  variants/radiomaster_bandit_nano/platformio.ini" >> meshcore/platformio.ini
 
-          pins = {
-            "P_LORA_SCLK":   18,
-            "P_LORA_MISO":   19,
-            "P_LORA_MOSI":   23,
-            "P_LORA_NSS":     4,
-            "P_LORA_RESET":   5,
-            "P_LORA_DIO_0":  22,
-            "P_LORA_DIO_1":  21,
-            "PIN_OLED_SDA":  14,
-            "PIN_OLED_SCL":  12,
-            "PIN_LED_RED":   15,
-            "PIN_VBAT_READ": 35,
-            "PIN_BOARD_SDA": 14,
-            "PIN_BOARD_SCL": 12,
-          }
-
-          for fp in glob.glob("variants/heltec_v2/**/*", recursive=True):
-            try:
-              s = open(fp).read()
-            except Exception:
-              continue
-            orig = s
-            s = s.replace("heltec_wifi_lora_32_V2", "esp32dev")
-            for k, v in pins.items():
-              s = re.sub(rf'(-D\s*{k}\s*=\s*)[0-9]+', rf'\g<1>{v}', s)
-              s = re.sub(rf'(#define\s+{k}\s+)[0-9]+', rf'\g<1>{v}', s)
-            # Remove Heltec Vext power pin (conflicts with Bandit Nano LoRa DIO1 = GPIO 21!)
-            s = re.sub(r'^[ \t]*-D[ \t]*(PIN_VEXT|VEXT_).*$', '', s, flags=re.M)
-            s = re.sub(r'^[ \t]*#define[ \t]+(PIN_VEXT|VEXT_).*$', '', s, flags=re.M)
-            if s != orig:
-              open(fp, "w").write(s)
-              print("Patched:", fp)
-
-          # Force SX1276 SPI.begin(18, 19, 23, 4) + safe Bandit Nano init in all 3 main.cpp files
-          init_code = '''
-            // RadioMaster Bandit Nano NANO_B_V1.4 Safe Hardware Init
-            Serial.begin(115200);
-            Serial.println("[BANDIT] NANO_B_V1.4 boot start");
-            pinMode(25, OUTPUT); digitalWrite(25, LOW);   // BACKPACK_EN LOW
-            pinMode(2, OUTPUT);  digitalWrite(2, LOW);    // FAN_EN OFF at boot
-            pinMode(15, OUTPUT); digitalWrite(15, HIGH);  // LED_RED inverted (OFF)
-            pinMode(33, OUTPUT); digitalWrite(33, HIGH);  // SKY66122 PA_TXEN
-            dacWrite(26, 168);                            // SKY66122 PA_APC_DAC safe 100mW
-            pinMode(5, OUTPUT); digitalWrite(5, LOW); delay(10); digitalWrite(5, HIGH); delay(10); // SX1276 Reset
-            SPI.end(); SPI.begin(18, 19, 23, 4);          // Bandit Nano SPI: SCLK=18 MISO=19 MOSI=23 NSS=4
-            Serial.println("[BANDIT] Pins + SX1276 SPI initialized");
-          '''
-          for p in [
-            "examples/companion_radio/main.cpp",
-            "examples/simple_repeater/main.cpp",
-            "examples/simple_room_server/main.cpp"
-          ]:
-            try:
-              s = open(p).read()
-              s2, n = re.subn(r'(void\s+setup\s*\(\s*\)\s*\{)', r'\1' + init_code, s, count=1)
-              if n == 1:
-                open(p, "w").write(s2)
-                print("Injected init into:", p)
-            except Exception:
-              pass
-          PY
-
-          echo "=== VERIFYING FINAL LORA/OLED PINS ==="
-          grep -rnE "P_LORA_|PIN_OLED_|PIN_BOARD_" variants/heltec_v2/ || true
-
-          INI="variants/heltec_v2/platformio.ini"
-          COMP_ENV=$(grep -oE '\[env:[^]]*companion_radio_ble\]' "$INI" | head -n1 | tr -d '[]')
-          REPT_ENV=$(grep -oE '\[env:[^]]*repeater\]' "$INI" | head -n1 | tr -d '[]')
-          ROOM_ENV=$(grep -oE '\[env:[^]]*room_server\]' "$INI" | head -n1 | tr -d '[]')
-
-          printf '\n[env:bandit_nano_companion]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D BLE_PIN_CODE=123456\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n  -D MAX_CONTACTS=100\n  -D MAX_GROUP_CHANNELS=8\n' "$COMP_ENV" "$COMP_ENV" >> "$INI"
-
-          printf '\n[env:bandit_nano_repeater]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D ADVERT_NAME='\''"Bandit-Nano-Repeater"'\''\n  -D ADMIN_PASSWORD='\''"password"'\''\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n' "$REPT_ENV" "$REPT_ENV" >> "$INI"
-
-          printf '\n[env:bandit_nano_room_server]\nextends = %s\nboard = esp32dev\nboard_build.flash_size = 8MB\nboard_build.partitions = huge_app.csv\nupload_speed = 921600\nmonitor_speed = 115200\nbuild_flags =\n  ${%s.build_flags}\n  -D ADVERT_NAME='\''"Bandit-Nano-Room"'\''\n  -D ADMIN_PASSWORD='\''"password"'\''\n  -D ROOM_PASSWORD='\''"hello"'\''\n  -D LORA_FREQ=910.525\n  -D LORA_BW=62.5\n  -D LORA_SF=7\n  -D LORA_CR=5\n  -D LORA_TX_POWER=20\n' "$ROOM_ENV" "$ROOM_ENV" >> "$INI"
-
-      - name: Set up Python
+      - name: Set up Python & PlatformIO
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: pip install -U platformio
 
-      - name: Install PlatformIO & esptool
-        run: pip install platformio esptool
+      - name: Build ${{ matrix.env }}
+        working-directory: meshcore
+        run: pio run -e ${{ matrix.env }}
 
-      - name: Compile All 3 Firmwares
-        working-directory: meshcore-src
-        run: |
-          pio run -e bandit_nano_companion
-          pio run -e bandit_nano_repeater
-          pio run -e bandit_nano_room_server
-
-      - name: Merge All 3 into Single One-Click .bin Files (0x0)
-        working-directory: meshcore-src
-        run: |
-          mkdir -p out
-          for ROLE in companion repeater room_server; do
-            python -m esptool --chip esp32 merge_bin \
-              -o "out/bandit-nano-${ROLE}.bin" \
-              --flash_mode dio --flash_size 8MB \
-              0x1000 ".pio/build/bandit_nano_${ROLE}/bootloader.bin" \
-              0x8000 ".pio/build/bandit_nano_${ROLE}/partitions.bin" \
-              0x10000 ".pio/build/bandit_nano_${ROLE}/firmware.bin"
-          done
-          ls -lh out/
-
-      - name: Upload All 3 One-Click Firmware Artifacts
+      - name: Upload firmware binaries
         uses: actions/upload-artifact@v4
         with:
-          name: bandit-nano-all-3-firmwares
-          path: meshcore-src/out/*.bin
+          name: ${{ matrix.env }}-bin
+          path: |
+            meshcore/.pio/build/${{ matrix.env }}/firmware.bin
+            meshcore/.pio/build/${{ matrix.env }}/bootloader.bin
+            meshcore/.pio/build/${{ matrix.env }}/partitions.bin
