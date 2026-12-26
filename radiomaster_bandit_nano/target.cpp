@@ -6,7 +6,8 @@
 BanditNanoBoard board;
 RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_0, P_LORA_RESET, P_LORA_DIO_1);
 WRAPPER_CLASS radio_driver(radio, board);
-AutoDiscoverRTCClock rtc_clock;
+static VolatileRTCClock fallback_clock;
+AutoDiscoverRTCClock rtc_clock(fallback_clock);
 SensorManager sensors;
 SSD1306Display display;
 
@@ -160,20 +161,16 @@ void BanditNanoBoard::collectDiagnostics(BanditDiagnostics& out) {
 }
 
 bool BanditNanoBoard::runSelfTest(char* reportBuf, size_t bufLen) {
-  // 1. LED pulse check
   setLed(true); delay(80); setLed(false);
 
-  // 2. Fan spin check (350 ms)
   bool prevFan = _fanOn;
   digitalWrite(FAN_ENABLE_PIN, HIGH);
   delay(350);
   digitalWrite(FAN_ENABLE_PIN, prevFan ? HIGH : LOW);
 
-  // 3. I2C OLED ACK check
   Wire.beginTransmission(OLED_I2C_ADDR);
   bool i2cAck = (Wire.endTransmission() == 0);
 
-  // 4. Joystick ADC sanity check
   int adc = analogRead(PIN_JOYSTICK_ADC);
   bool joyOk = (adc >= 0 && adc <= 4095);
 
@@ -183,93 +180,4 @@ bool BanditNanoBoard::runSelfTest(char* reportBuf, size_t bufLen) {
            i2cAck ? "OK" : "FAIL",
            adc, joyOk ? "OK" : "ERR",
            (unsigned)ESP.getFreeHeap());
-  return (g_radioOk && i2cAck && joyOk);
-}
-
-bool radio_init() {
-  SPI.begin(P_LORA_SCLK, P_LORA_MISO, P_LORA_MOSI, P_LORA_NSS);
-
-  // SX1276 uses RFO_HF pin (useRfo = true), NOT PA_BOOST
-  int state = radio.begin(
-    LORA_FREQ,
-    LORA_BW,
-    LORA_SF,
-    LORA_CR,
-    RADIOLIB_SX127X_SYNC_WORD,
-    SX1276_DRIVE_100MW,
-    8,
-    0,
-    SX1276_USE_RFO_HF
-  );
-
-  if (state != RADIOLIB_ERR_NONE) {
-    Serial.printf("[BANDIT] SX1276 init failed: %d\n", state);
-    g_radioOk = false;
-    return false;
-  }
-
-  // Do NOT pass GPIO 12 (RXEN) to RadioLib; TXEN is handled via onBefore/AfterTransmit
-  radio.setCRC(true);
-  radio_set_tx_power(LORA_TX_POWER);
-  g_radioOk = true;
-  return true;
-}
-
-mesh::LocalIdentity radio_new_identity() {
-  RadioNoiseListener rng(radio);
-  return mesh::LocalIdentity(&rng);
-}
-
-uint32_t radio_get_rng_seed() {
-  return radio.random(0x7FFFFFFF);
-}
-
-void radio_set_params(float freq, float bw, uint8_t sf, uint8_t cr) {
-  radio.setFrequency(freq);
-  radio.setBandwidth(bw);
-  radio.setSpreadingFactor(sf);
-  radio.setCodingRate(cr);
-}
-
-void radio_set_tx_power(int8_t dbm) {
-  // Maps requested dBm to exact factory SKY66122 DAC + SX1276 RFO_HF drive
-  // Auto-enables cooling fan at >= 250 mW (tier 1 / models.json threshold 4)
-  if (dbm <= 21) {
-    radio.setOutputPower(SX1276_DRIVE_100MW, SX1276_USE_RFO_HF);
-    dacWrite(PA_APC_DAC_PIN, PA_DAC_100MW);
-    board.updatePowerMetrics(0, 20, PA_DAC_100MW);
-    board.setFan(false, false);
-  } else if (dbm <= 25) {
-    radio.setOutputPower(SX1276_DRIVE_250MW, SX1276_USE_RFO_HF);
-    dacWrite(PA_APC_DAC_PIN, PA_DAC_250MW);
-    board.updatePowerMetrics(1, 24, PA_DAC_250MW);
-    board.setFan(true, false);
-  } else if (dbm <= 28) {
-    radio.setOutputPower(SX1276_DRIVE_500MW, SX1276_USE_RFO_HF);
-    dacWrite(PA_APC_DAC_PIN, PA_DAC_500MW);
-    board.updatePowerMetrics(2, 27, PA_DAC_500MW);
-    board.setFan(true, false);
-  } else {
-    radio.setOutputPower(SX1276_DRIVE_1000MW, SX1276_USE_RFO_HF);
-    dacWrite(PA_APC_DAC_PIN, PA_DAC_1000MW);
-    board.updatePowerMetrics(3, 30, PA_DAC_1000MW);
-    board.setFan(true, false);
-  }
-}
-
-bool display_init() {
-  // GPIO 12 (SCL) idles HIGH via pull-up, keeping SKY66122 LNA active when OLED is idle
-  Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
-  Wire.setClock(400000);
-  g_oledOk = display.begin();
-
-  if (g_oledOk && OLED_FLIP_180) {
-    // Hardware 180-degree rotation for screen_reversed = true
-    Wire.beginTransmission(OLED_I2C_ADDR);
-    Wire.write(0x00); // Command stream
-    Wire.write(0xA0); // Segment remap normal (flipped from 0xA1)
-    Wire.write(0xC0); // COM scan inc (flipped from 0xC8)
-    Wire.endTransmission();
-  }
-  return g_oledOk;
-}
+  return (g_radioOk && i2cAck &&
