@@ -35,10 +35,9 @@ jobs:
           if [ -f meshcore/variants/radiomaster_bandit_nano/platformio_env.ini ]; then
             mv meshcore/variants/radiomaster_bandit_nano/platformio_env.ini meshcore/variants/radiomaster_bandit_nano/platformio.ini
           fi
-          grep -q "radiomaster_bandit_nano/platformio.ini" meshcore/platformio.ini || \
-            echo "  variants/radiomaster_bandit_nano/platformio.ini" >> meshcore/platformio.ini
+          grep -q "radiomaster_bandit_nano/platformio.ini" meshcore/platformio.ini || echo "  variants/radiomaster_bandit_nano/platformio.ini" >> meshcore/platformio.ini
 
-      - name: Set up Python & PlatformIO
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -46,8 +45,15 @@ jobs:
       - name: Install PlatformIO
         run: pip install -U platformio
 
-      - name: Build ${{ matrix.env }}
+      - name: Build firmware
         working-directory: meshcore
         run: pio run -e ${{ matrix.env }}
 
       - name: Upload firmware binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.env }}-bin
+          path: |
+            meshcore/.pio/build/${{ matrix.env }}/firmware.bin
+            meshcore/.pio/build/${{ matrix.env }}/bootloader.bin
+            meshcore/.pio/build/${{ matrix.env }}/partitions.bin
