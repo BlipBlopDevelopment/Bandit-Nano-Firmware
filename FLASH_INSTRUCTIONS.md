@@ -1,21 +1,49 @@
-# RadioMaster Bandit Nano (NANO_B_V1.4) — Full Unlocked Kit
-
-**Important:** A `.json` file configures hardware pins and unlocked capabilities inside MeshCore Studio — it is **not** executable ESP32 flash firmware. To flash your Bandit Nano over USB, compile the included variant into `.bin` firmware (using PlatformIO locally or the included GitHub Actions workflow).
+# RadioMaster Bandit Nano (`NANO_B_V1.4`) — Build & Flash Instructions
 
 ## Safety First
-Attach a **915 MHz antenna or 50Ω dummy load** before powering up or flashing TX tests. The SKY66122 PA outputs up to **1 W (30 dBm)**.
+Always attach a **915 MHz antenna or 50 Ω dummy load** before powering up or enabling TX. Supply **12 V via XT30** before confirming `500 mW` or `1 W` output modes.
 
-## Quick Build & Flash (PlatformIO)
-1. Copy `radiomaster_bandit_nano/` into your cloned `MeshCore/variants/` folder.
-2. Append `radiomaster_bandit_nano/platformio_env.ini` to the bottom of `MeshCore/platformio.ini`.
-3. Backup stock 8 MB flash first (in MeshCore Studio → **Backup 8MB**).
-4. Erase & Flash:
-   ```bash
-   pio run -e radiomaster_bandit_nano_unlocked -t erase
-   pio run -e radiomaster_bandit_nano_unlocked -t upload
-   ```
-5. Connect in MeshCore Studio over **USB Serial (115200)**, **BLE (PIN `123456`)**, or **Wi-Fi / TCP (port `4403`)**.
+## Flash Layout (8 MB Puya `25Q64`, `dio`, `40m`)
+| Segment | Offset | Size |
+|---|---|---|
+| `bootloader.bin` | `0x1000` | variable |
+| `partitions.bin` | `0x8000` | `0x0C00` |
+| `boot_app0.bin` | `0xE000` | `0x2000` |
+| `firmware.bin` (`app0`) | `0x10000` | up to `3 MB` (`0x300000`) |
+| `spiffs` | `0x610000` | `1.875 MB` (`0x1E0000`) |
+| `coredump` | `0x7F0000` | `64 KB` (`0x10000`) |
 
-## Loading the JSON Profile in MeshCore Studio
-1. Open MeshCore Studio → top hardware dropdown → **Custom Hardware (Import JSON / EEPROM Dump)...**
-2. Select `radiomaster_bandit_nano_unlocked.json` to inspect all unlocked features, GPIOs, and PA DAC calibrations in the analyzer tab.
+Each release build also outputs a single-file merged binary (`bandit-nano-<role>-v<ver>-merged.bin`) flashable at `0x0`, plus `SHA256SUMS.txt` and `flash-manifest.json`.
+
+## Flashing via `esptool.py`
+```bash
+# Back up stock 8 MB flash first!
+esptool.py --chip esp32 --baud 460800 read_flash 0x0 0x800000 bandit_nano_stock_backup.bin
+
+# Verify checksum
+sha256sum -c SHA256SUMS.txt
+
+# Flash merged single-file image (Companion / Repeater / Room Server)
+esptool.py --chip esp32 --baud 460800 write_flash --flash_mode dio --flash_freq 40m --flash_size 8MB \
+  0x0 bandit-nano-companion_all-v1.0.0-merged.bin
+```
+
+## Flashing via MeshCore Studio (`esptool-js`)
+Select the merged `.bin` at offset **`0x0`** (or use the individual offsets from `flash-manifest.json`) with flash mode `DIO`, flash frequency `40 MHz`, flash size `8 MB`.
+
+## Building from Source with PlatformIO
+```bash
+git clone https://github.com/meshcore-dev/MeshCore.git meshcore
+git -C meshcore checkout 0ec908371c9e3e6c9244edff323990cfcf794a88
+cp -r variants/radiomaster_bandit_nano_v1_4 meshcore/variants/
+cp boards/radiomaster_bandit_nano.json meshcore/boards/
+cp partitions/bandit_nano_8MB.csv meshcore/partitions/
+cp tools/package_release.py meshcore/tools/
+
+cd meshcore
+pio run -e bandit_nano_companion_all
+pio run -e bandit_nano_companion_usb
+pio run -e bandit_nano_repeater
+pio run -e bandit_nano_room_server
+```
+All outputs land under `meshcore/.pio/build/<env>/release/`.

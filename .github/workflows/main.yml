@@ -3,10 +3,65 @@ name: Build RadioMaster Bandit Nano MeshCore Firmware
 on:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
+env:
+  MESHCORE_COMMIT: 0ec908371c9e3e6c9244edff323990cfcf794a88
+  BANDIT_FW_VERSION: 1.0.0
+
 jobs:
+  safety-tests:
+    name: Native Safety Tests, Simulator & Packager Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Bandit-Nano-Firmware
+        uses: actions/checkout@v4
+
+      - name: Compile and run hardware safety & unit test suite
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 \
+            -Ivariants/radiomaster_bandit_nano_v1_4 -Itest/mock_hal \
+            variants/radiomaster_bandit_nano_v1_4/BanditArbiter.cpp \
+            variants/radiomaster_bandit_nano_v1_4/BanditPowerController.cpp \
+            variants/radiomaster_bandit_nano_v1_4/BanditJoystick.cpp \
+            variants/radiomaster_bandit_nano_v1_4/BanditUiModel.cpp \
+            test/mock_hal/SafetyAssertionEngine.cpp \
+            test/mock_hal/MockBanditHardware.cpp \
+            test/mock_hal/VirtualOledFramebuffer.cpp \
+            test/test_bandit_safety.cpp \
+            -o /tmp/test_bandit_safety
+          /tmp/test_bandit_safety
+
+      - name: Compile and run scripted OLED & joystick simulator
+        run: |
+          mkdir -p /tmp/oled_preview
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 \
+            -Ivariants/radiomaster_bandit_nano_v1_4 -Itest/mock_hal \
+            variants/radiomaster_bandit_nano_v1_4/BanditArbiter.cpp \
+            variants/radiomaster_bandit_nano_v1_4/BanditPowerController.cpp \
+            variants/radiomaster_bandit_nano_v1_4/BanditJoystick.cpp \
+            variants/radiomaster_bandit_nano_v1_4/BanditUiModel.cpp \
+            test/mock_hal/SafetyAssertionEngine.cpp \
+            test/mock_hal/MockBanditHardware.cpp \
+            test/mock_hal/VirtualOledFramebuffer.cpp \
+            test/sim_cli.cpp \
+            -o /tmp/sim_cli
+          /tmp/sim_cli --export-dir /tmp/oled_preview
+
+      - name: Run binary packager unit tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py' -v
+
+      - name: Upload OLED simulator preview images
+        uses: actions/upload-artifact@v4
+        with:
+          name: oled-simulator-previews
+          path: /tmp/oled_preview/*.png
+
   build:
+    name: Build (${{ matrix.env }})
+    needs: safety-tests
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -22,38 +77,49 @@ jobs:
         with:
           path: bandit-repo
 
-      - name: Checkout upstream MeshCore
+      - name: Checkout pinned upstream MeshCore (v1.19.0)
         uses: actions/checkout@v4
         with:
           repository: meshcore-dev/MeshCore
+          ref: ${{ env.MESHCORE_COMMIT }}
           path: meshcore
 
-      - name: Inject Bandit Nano variant
+      - name: Stage Bandit Nano v1.4 variant, board, partitions & packager
         run: |
-          mkdir -p meshcore/variants/radiomaster_bandit_nano
-          cp -r bandit-repo/radiomaster_bandit_nano/* meshcore/variants/radiomaster_bandit_nano/
-          if [ -f meshcore/variants/radiomaster_bandit_nano/platformio_env.ini ]; then
-            mv meshcore/variants/radiomaster_bandit_nano/platformio_env.ini meshcore/variants/radiomaster_bandit_nano/platformio.ini
-          fi
-          grep -q "radiomaster_bandit_nano/platformio.ini" meshcore/platformio.ini || echo "  variants/radiomaster_bandit_nano/platformio.ini" >> meshcore/platformio.ini
+          mkdir -p meshcore/variants/radiomaster_bandit_nano_v1_4
+          mkdir -p meshcore/boards meshcore/partitions meshcore/tools
+          cp -r bandit-repo/variants/radiomaster_bandit_nano_v1_4/* meshcore/variants/radiomaster_bandit_nano_v1_4/
+          cp bandit-repo/boards/radiomaster_bandit_nano.json meshcore/boards/
+          cp bandit-repo/partitions/bandit_nano_8MB.csv meshcore/partitions/
+          cp bandit-repo/tools/package_release.py meshcore/tools/
+          # Do NOT append to meshcore/platformio.ini — it already globs variants/*/platformio.ini
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Install PlatformIO
         run: pip install -U platformio
 
-      - name: Build firmware
+      - name: Build firmware and merged image
         working-directory: meshcore
-        run: pio run -e ${{ matrix.env }}
+        run: |
+          pio run -e ${{ matrix.env }}
+          pio run -e ${{ matrix.env }} -t mergebin
 
-      - name: Upload firmware binaries
+      - name: Verify release package outputs
+        working-directory: meshcore
+        run: |
+          ls -lh .pio/build/${{ matrix.env }}/release/
+          cat .pio/build/${{ matrix.env }}/release/SHA256SUMS.txt
+
+      - name: Upload firmware binaries and manifest
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.env }}-bin
+          name: ${{ matrix.env }}-release
           path: |
             meshcore/.pio/build/${{ matrix.env }}/firmware.bin
             meshcore/.pio/build/${{ matrix.env }}/bootloader.bin
             meshcore/.pio/build/${{ matrix.env }}/partitions.bin
+            meshcore/.pio/build/${{ matrix.env }}/release/*

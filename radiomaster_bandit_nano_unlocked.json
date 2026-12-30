@@ -1,41 +1,34 @@
 {
   "schema": "meshcore-studio-hardware-v1",
-  "name": "RadioMaster Bandit Nano (NANO_B_V1.4) \u2014 Full Unlocked",
-  "board_id": "radiomaster_bandit_nano_unlocked",
+  "name": "RadioMaster Bandit Nano (NANO_B_V1.4) — Safe Verified Profile",
+  "board_id": "radiomaster_bandit_nano_v1_4",
   "mcu": "ESP32-D0WDQ6 V3",
   "flash_chip": "Puya 25Q64",
   "flash_mb": 8,
-  "radio": "SX1276 (RFO_HF) + Skyworks SKY66122 1W PA",
+  "radio": "SX1276 (RFO_HF only, max +12 dBm drive) + Skyworks SKY66122-11 1W FEM",
+  "meshcore_upstream_commit": "0ec908371c9e3e6c9244edff323990cfcf794a88",
   "uid": [],
-  "features_unlocked": {
+  "features": {
     "lora": true,
     "wifi_sta": true,
-    "wifi_ap": true,
     "wifi_tcp_bridge": true,
     "ble_companion": true,
     "usb_serial": true,
     "oled_display": true,
     "five_way_joystick": true,
     "cooling_fan": true,
-    "esp8285_backpack_control": true,
+    "esp8285_backpack_bypassed": true,
     "repeater_forwarding": true,
-    "room_server": true,
-    "gps_advert_sharing": true,
-    "multi_region_experimental": true,
-    "multi_scope_experimental": true,
-    "path_tracing": true,
-    "burst_tx_override_note": "Experimental DAC 72 (~33 dBm peak) \u2014 emergency use only, may damage SKY66122 PA"
+    "room_server": true
   },
   "connectivity": {
     "usb_serial_baud": 115200,
-    "passthrough_baud": 230400,
     "ble_name": "BanditNano-MeshCore",
     "ble_pin_code": 123456,
     "ble_service_uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
     "ble_rx_uuid": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
     "ble_tx_uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
-    "wifi_ap_ssid": "BanditNano-MeshCore",
-    "wifi_tcp_port": 4403
+    "wifi_tcp_port": 5000
   },
   "lora_defaults": {
     "freq_mhz": 910.525,
@@ -44,76 +37,13 @@
     "cr": 5,
     "tx_power_dbm": 20,
     "max_tx_dbm": 30,
-    "max_contacts": 100,
-    "max_group_channels": 8,
-    "power_tiers_dbm": [
-      20,
-      24,
-      27,
-      30
-    ],
-    "power_tiers_mw": [
-      100,
-      250,
-      500,
-      1000
-    ]
-  },
-  "factory_hardware_dump": {
-    "serial_rx": 13,
-    "serial_tx": 13,
-    "radio_dio0": 22,
-    "radio_dio1": 21,
-    "radio_miso": 19,
-    "radio_mosi": 23,
-    "radio_nss": 4,
-    "radio_rst": 5,
-    "radio_sck": 18,
-    "radio_dcdc": true,
-    "radio_rfo_hf": true,
-    "power_txen": 33,
-    "power_rxen": 12,
-    "power_apc2": 26,
-    "power_min": 3,
-    "power_high": 6,
-    "power_max": 6,
-    "power_default": 3,
-    "power_control": 3,
-    "power_values": [
-      168,
-      148,
-      128,
-      90
-    ],
-    "power_values2": [
-      2,
-      6,
-      9,
-      12
-    ],
-    "use_backpack": true,
-    "debug_backpack_baud": 460800,
-    "debug_backpack_rx": 16,
-    "debug_backpack_tx": 17,
-    "backpack_boot": 32,
-    "backpack_en": 25,
-    "passthrough_baud": 230400,
-    "led_red": 15,
-    "led_red_invert": true,
-    "misc_fan_en": 2,
-    "screen_type": 1,
-    "screen_sck": 12,
-    "screen_sda": 14,
-    "screen_reversed": true,
-    "joystick": 39,
-    "joystick_values": [
-      3227,
-      0,
-      1961,
-      2668,
-      1290,
-      4095
-    ]
+    "power_tiers_dbm": [20, 24, 27, 30],
+    "power_tiers_mw": [100, 250, 500, 1000],
+    "sx1276_rfo_drive_dbm": [2, 6, 9, 12],
+    "sky66122_dac_values": [168, 148, 128, 90],
+    "fan_auto_threshold_mw": 250,
+    "fan_mandatory_interlock_mw": 500,
+    "fan_cooldown_ms": 30000
   },
   "pins": {
     "lora_sck": 18,
@@ -123,31 +53,38 @@
     "lora_rst": 5,
     "lora_dio0": 22,
     "lora_dio1": 21,
-    "pa_txen": 33,
-    "pa_rxen_shared_oled_scl": 12,
+    "pa_txen_ctx": 33,
     "pa_apc_dac": 26,
     "fan_en": 2,
     "backpack_en": 25,
     "backpack_boot": 32,
     "oled_sda": 14,
     "oled_scl": 12,
+    "oled_rst": -1,
+    "oled_i2c_addr": "0x3C",
+    "oled_driver": "SSD1306",
+    "oled_rotation": 2,
     "led_red": 15,
     "led_red_invert": true,
     "joystick_adc": 39,
-    "joystick_values": [
-      3227,
-      0,
-      1961,
-      2668,
-      1290,
-      4095
-    ]
+    "joystick_values_order": ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "IDLE"],
+    "joystick_values": [3227, 0, 1961, 2668, 1290, 4095]
+  },
+  "hardware_notes": {
+    "gpio12_option_a": "Per ExpressLRS/targets commit 55fa882 and Skyworks SKY66122-11 datasheet 204782G, no separate RXEN exists; GPIO 12 is strictly owned by TwoWire I2C SCL (idle high) with strict RX/CAD/TX OLED transfer deferral. Factory ELRS 3.3.2 JSON erroneously listed power_rxen=12.",
+    "gpio12_strapping": "MTDI flash voltage strap (LOW=3.3V, HIGH=1.8V); firmware never drives GPIO 12 during boot/reset and never burns eFuses.",
+    "gpio2_strapping": "Download boot strap (LOW/float at reset); cooling fan initializes OUTPUT LOW with no INPUT_PULLUP.",
+    "pa_drive_limit": "SX1276 uses RFO_HF only (max +12 dBm) to stay safely below SKY66122 Pin_tx_max (+16 dBm)."
   },
   "flash_layout": {
     "erase_first": true,
+    "flash_size": "8MB",
+    "flash_mode": "dio",
+    "flash_freq": "40m",
     "merged_offset": "0x0",
     "bootloader_offset": "0x1000",
     "partitions_offset": "0x8000",
+    "boot_app0_offset": "0xe000",
     "app0_offset": "0x10000"
   }
 }
