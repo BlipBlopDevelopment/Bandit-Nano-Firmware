@@ -193,29 +193,31 @@ def _cli_main(argv: List[str] | None = None) -> int:
     return 0
 
 
+def pio_post_action(source, target, env):  # type: ignore[no-untyped-def]
+    """PlatformIO SCons post-action for $BUILD_DIR/${PROGNAME}.bin."""
+    _ = source  # source[0] is firmware.elf; target[0] is firmware.bin.
+    build_dir = Path(env.subst("$BUILD_DIR"))
+    env_name = env.subst("$PIOENV")
+    role = env_name.replace("bandit_nano_", "")
+    version = os.environ.get("BANDIT_FW_VERSION", "1.0.0")
+    fw_dir = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32"))
+    boot_app0 = fw_dir / "tools" / "partitions" / "boot_app0.bin"
+    out_dir = build_dir / "release"
+    entry = package_role(
+        role=role,
+        version=version,
+        bootloader_path=build_dir / "bootloader.bin",
+        partitions_path=build_dir / "partitions.bin",
+        boot_app0_path=boot_app0,
+        firmware_path=Path(target[0].get_abspath()),
+        out_dir=out_dir,
+    )
+    write_checksums_and_manifest([entry], version, out_dir)
+
+
 # Detect PlatformIO SCons execution vs standalone CLI invocation.
 if "SCons" in sys.modules or os.environ.get("PLATFORMIO_SCons"):
     Import("env")  # type: ignore[name-defined]  # noqa: F821
-
-    def _pio_post_action(source, target, env):  # type: ignore[no-untyped-def]
-        build_dir = Path(env.subst("$BUILD_DIR"))
-        env_name = env.subst("$PIOENV")
-        role = env_name.replace("bandit_nano_", "")
-        version = os.environ.get("BANDIT_FW_VERSION", "1.0.0")
-        fw_dir = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32"))
-        boot_app0 = fw_dir / "tools" / "partitions" / "boot_app0.bin"
-        out_dir = build_dir / "release"
-        entry = package_role(
-            role=role,
-            version=version,
-            bootloader_path=build_dir / "bootloader.bin",
-            partitions_path=build_dir / "partitions.bin",
-            boot_app0_path=boot_app0,
-            firmware_path=Path(source[0].get_abspath()),
-            out_dir=out_dir,
-        )
-        write_checksums_and_manifest([entry], version, out_dir)
-
-    env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", _pio_post_action)  # type: ignore[name-defined]  # noqa: F821
+    env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", pio_post_action)  # type: ignore[name-defined]  # noqa: F821
 elif __name__ == "__main__":
     raise SystemExit(_cli_main())

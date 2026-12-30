@@ -103,6 +103,75 @@ class TestPackageRelease(unittest.TestCase):
             roles = [a["role"] for a in manifest["artifacts"]]
             self.assertEqual(roles, ["repeater", "room_server"])
 
+    def test_pio_post_action_uses_target_bin_not_source_elf(self):
+        class FakeNode:
+            def __init__(self, path: Path):
+                self._path = path
+
+            def get_abspath(self) -> str:
+                return str(self._path)
+
+        class FakePlatform:
+            def __init__(self, fw_dir: Path):
+                self._fw_dir = fw_dir
+
+            def get_package_dir(self, name: str) -> str:
+                if name != "framework-arduinoespressif32":
+                    raise KeyError(name)
+                return str(self._fw_dir)
+
+        class FakeEnv:
+            def __init__(self, build_dir: Path, pioenv: str, fw_dir: Path):
+                self._vars = {"$BUILD_DIR": str(build_dir), "$PIOENV": pioenv}
+                self._platform = FakePlatform(fw_dir)
+
+            def subst(self, key: str) -> str:
+                return self._vars[key]
+
+            def PioPlatform(self) -> FakePlatform:
+                return self._platform
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            build_dir = tmp / "build"
+            build_dir.mkdir()
+            fw_dir = tmp / "fw"
+            part_dir = fw_dir / "tools" / "partitions"
+            part_dir.mkdir(parents=True)
+
+            bl, pt, ba, fw_bin = self._write_dummy_images(build_dir)
+            (part_dir / "boot_app0.bin").write_bytes(ba.read_bytes())
+            # Deliberately put invalid ELF bytes in source[0] to catch any regression.
+            fw_elf = build_dir / "firmware.elf"
+            fw_elf.write_bytes(b"\x7fELF" + b"\x00" * 4096)
+
+            fake_env = FakeEnv(build_dir, "bandit_nano_repeater", fw_dir)
+            pr.pio_post_action(
+                source=[FakeNode(fw_elf)],
+                target=[FakeNode(fw_bin)],
+                env=fake_env,
+            )
+
+            out_dir = build_dir / "release"
+            merged_path = out_dir / "bandit-nano-repeater-v1.0.0-merged.bin"
+            app_path = out_dir / "bandit-nano-repeater-v1.0.0-firmware.bin"
+            self.assertTrue(merged_path.exists())
+            self.assertEqual(app_path.read_bytes(), fw_bin.read_bytes())
+            merged = merged_path.read_bytes()
+            self.assertEqual(merged[0x1000 : 0x1000 + len(bl.read_bytes())], bl.read_bytes())
+            self.assertEqual(merged[0x8000 : 0x8000 + len(pt.read_bytes())], pt.read_bytes())
+            self.assertEqual(merged[0x10000 : 0x10000 + len(fw_bin.read_bytes())], fw_bin.read_bytes())
+
+            sums = (out_dir / "SHA256SUMS.txt").read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(sums), 2)
+            for line in sums:
+                digest, name = line.split("  ")
+                actual = hashlib.sha256((out_dir / name).read_bytes()).hexdigest()
+                self.assertEqual(digest, actual)
+
+            manifest = json.loads((out_dir / "flash-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["artifacts"][0]["role"], "repeater")
+
 
 if __name__ == "__main__":
     unittest.main()
